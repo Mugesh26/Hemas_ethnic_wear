@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/backend/db/prisma'
 import { requireAdmin } from '@/backend/auth/session'
 import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
-import { serializeProductDescription } from '@/lib/productMeta'
+import { serializeProductDescription, generateNextHewSku } from '@/lib/productMeta'
 
 export async function GET(req: NextRequest) {
   try {
@@ -119,7 +119,16 @@ export async function POST(req: NextRequest) {
     })
 
     const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-${Date.now()}`
-    const baseSku = sku?.trim() || `HB-${Date.now().toString().slice(-6)}`
+    
+    // Auto-generate sequential HEW SKU if not provided
+    let baseSku = sku?.trim()?.toUpperCase()
+    if (!baseSku) {
+      const existingHewVariants = await prisma.productVariant.findMany({
+        where: { sku: { startsWith: 'HEW' } },
+        select: { sku: true },
+      })
+      baseSku = generateNextHewSku(existingHewVariants.map((v) => v.sku))
+    }
 
     // Generate variants for each size (and feeding zip add-on if enabled)
     const variantsToCreate: any[] = []

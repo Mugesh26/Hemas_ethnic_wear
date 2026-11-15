@@ -92,3 +92,46 @@ export function extractBaseSku(sku: string | null | undefined): string {
 
   return cleaned
 }
+
+/**
+ * Calculates the next sequential product SKU with the prefix "HEW-" followed by a 4-digit number.
+ * e.g., HEW-1001, HEW-1002, HEW-1003...
+ * Accepts an array of existing SKU strings or product objects with variants.
+ */
+export function generateNextHewSku(
+  existingSkusOrProducts?: Array<string | { variants?: Array<{ sku?: string }> } | null | undefined>
+): string {
+  let maxNumber = 1000 // default starting floor so first SKU is HEW-1001
+
+  if (!existingSkusOrProducts || !Array.isArray(existingSkusOrProducts)) {
+    return 'HEW-1001'
+  }
+
+  const skus: string[] = []
+  for (const item of existingSkusOrProducts) {
+    if (!item) continue
+    if (typeof item === 'string') {
+      skus.push(item)
+    } else if (typeof item === 'object' && item.variants && Array.isArray(item.variants)) {
+      for (const v of item.variants) {
+        if (v && v.sku) skus.push(v.sku)
+      }
+    }
+  }
+
+  // Regex matches HEW-1001, HEW1001, hew-1001, etc.
+  const regex = /HEW-?(\d{4,})/i
+
+  for (const s of skus) {
+    const match = s.match(regex)
+    if (match && match[1]) {
+      const num = parseInt(match[1], 10)
+      if (!isNaN(num) && num > maxNumber) {
+        maxNumber = num
+      }
+    }
+  }
+
+  const nextNumber = maxNumber + 1
+  return `HEW-${nextNumber}`
+}

@@ -19,7 +19,7 @@ import {
   Sparkles,
   Heart
 } from 'lucide-react'
-import { parseProductDescription, extractBaseSku } from '@/lib/productMeta'
+import { parseProductDescription, extractBaseSku, generateNextHewSku } from '@/lib/productMeta'
 
 const AVAILABLE_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Free Size']
 
@@ -84,7 +84,7 @@ export default function AdminProductsPage() {
     actualPrice: '', // MRP ₹
     sellingPrice: '', // Offer price ₹
     stockQuantity: '10',
-    sku: '',
+    sku: 'HEW-1001',
   })
 
   // 4 image slots for Edit Modal
@@ -114,7 +114,13 @@ export default function AdminProductsPage() {
       const prodData = await prodRes.json()
       const catData = await catRes.json()
 
-      if (prodData.products) setProducts(prodData.products)
+      if (prodData.products) {
+        setProducts(prodData.products)
+        setAddForm((prev) => ({
+          ...prev,
+          sku: prev.sku && prev.sku !== 'HEW-1001' ? prev.sku : generateNextHewSku(prodData.products),
+        }))
+      }
       if (catData.categories) setCategories(catData.categories)
     } catch (e) {
       console.error(e)
@@ -181,6 +187,7 @@ export default function AdminProductsPage() {
   }
 
   const resetAddForm = () => {
+    const nextSku = generateNextHewSku(products)
     setAddForm({
       name: '',
       description: '',
@@ -188,7 +195,7 @@ export default function AdminProductsPage() {
       actualPrice: '',
       sellingPrice: '',
       stockQuantity: '10',
-      sku: '',
+      sku: nextSku,
     })
     setAddImages(['', '', '', ''])
     setAddSizes(['S', 'M', 'L', 'XL', 'Free Size'])
@@ -915,14 +922,30 @@ export default function AdminProductsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-zinc-400 font-semibold mb-1">Base SKU Code</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-zinc-400 font-semibold text-xs">
+                      Product SKU (Auto-Generated) *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setAddForm((prev) => ({ ...prev, sku: generateNextHewSku(products) }))}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                      title="Generate next sequential HEW SKU"
+                    >
+                      <Sparkles className="w-3 h-3 text-amber-400" />
+                      <span>Regenerate</span>
+                    </button>
+                  </div>
                   <input
                     type="text"
                     value={addForm.sku}
-                    onChange={(e) => setAddForm({ ...addForm, sku: e.target.value })}
-                    placeholder="e.g. HB-KUR-101"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white font-mono focus:outline-none focus:border-amber-500"
+                    onChange={(e) => setAddForm({ ...addForm, sku: e.target.value.toUpperCase() })}
+                    placeholder="e.g. HEW-1001"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-amber-300 font-mono font-semibold focus:outline-none focus:border-amber-500 uppercase tracking-wide"
                   />
+                  <p className="text-[10px] text-zinc-500 mt-1">
+                    Format: <span className="text-zinc-400 font-mono">HEW-XXXX</span> (Prefix HEW + 4-digit number). Auto-assigned sequentially.
+                  </p>
                 </div>
               </div>
 
@@ -1089,14 +1112,30 @@ export default function AdminProductsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-zinc-400 font-semibold mb-1">Base SKU Code</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-zinc-400 font-semibold text-xs">
+                      Base SKU Code
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setEditForm((prev) => ({ ...prev, sku: generateNextHewSku(products) }))}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                      title="Assign new sequential HEW SKU"
+                    >
+                      <Sparkles className="w-3 h-3 text-amber-400" />
+                      <span>Auto-Generate</span>
+                    </button>
+                  </div>
                   <input
                     type="text"
                     value={editForm.sku}
-                    onChange={(e) => setEditForm({ ...editForm, sku: e.target.value })}
-                    placeholder="e.g. HB-KUR-101"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white font-mono focus:outline-none focus:border-amber-500"
+                    onChange={(e) => setEditForm({ ...editForm, sku: e.target.value.toUpperCase() })}
+                    placeholder="e.g. HEW-1001"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-amber-300 font-mono font-semibold focus:outline-none focus:border-amber-500 uppercase tracking-wide"
                   />
+                  <p className="text-[10px] text-zinc-500 mt-1">
+                    Format: <span className="text-zinc-400 font-mono">HEW-XXXX</span> (Prefix HEW + 4 digits).
+                  </p>
                 </div>
               </div>
 

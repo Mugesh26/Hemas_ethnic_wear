@@ -132,7 +132,7 @@ export async function PUT(
       where: { variant: { productId: id } },
     })
 
-    const baseSku = sku?.trim() || extractBaseSku(existingProduct?.variants[0]?.sku) || `HB-${id.slice(0, 8).toUpperCase()}`
+    const baseSku = sku?.trim()?.toUpperCase() || extractBaseSku(existingProduct?.variants[0]?.sku) || `HEW-${id.slice(0, 4).toUpperCase()}`
     const effectiveBasePrice = variantPricePaise ?? existingProduct?.variants[0]?.price ?? 199900
     const effectiveSalePrice = variantSalePricePaise !== undefined ? variantSalePricePaise : (existingProduct?.variants[0]?.salePrice ?? null)
     
