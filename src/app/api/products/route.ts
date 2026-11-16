@@ -168,8 +168,8 @@ export async function POST(req: NextRequest) {
     })
 
     // Pre-check for base SKU or variant SKU collisions to prevent database crashes
-    const candidateSkus = variantsToCreate.map((v) => v.sku)
-    const existingVariant = await prisma.productVariant.findFirst({
+    let candidateSkus = variantsToCreate.map((v) => v.sku)
+    let existingVariant = await prisma.productVariant.findFirst({
       where: {
         OR: [
           { sku: { in: candidateSkus } },
@@ -179,6 +179,56 @@ export async function POST(req: NextRequest) {
       },
       select: { sku: true, product: { select: { name: true } } },
     })
+
+    // If an auto-assigned or default HEW SKU collided, auto-advance to next free SKU
+    if (existingVariant && (!sku?.trim() || baseSku.startsWith('HEW-'))) {
+      const allHewVariants = await prisma.productVariant.findMany({
+        where: { sku: { startsWith: 'HEW' } },
+        select: { sku: true },
+      })
+      baseSku = generateNextHewSku(allHewVariants.map((v) => v.sku))
+
+      variantsToCreate.length = 0
+      effectiveSizes.forEach((sz) => {
+        const cleanSz = sz.replace(/[^a-zA-Z0-9]/g, '')
+        const targetSku = effectiveSizes.length === 1 && cleanSz === 'FreeSize' && !effectiveFeedingZip
+          ? baseSku
+          : `${baseSku}-${cleanSz}`
+
+        variantsToCreate.push({
+          sku: targetSku,
+          size: sz,
+          color: 'Standard',
+          price: variantPricePaise,
+          salePrice: variantSalePricePaise,
+          stockQuantity: qtyPerVariant,
+        })
+
+        if (effectiveFeedingZip) {
+          variantsToCreate.push({
+            sku: `${baseSku}-${cleanSz}-ZIP`,
+            size: sz,
+            color: 'Feeding Zip',
+            price: variantPricePaise + zipPricePaise,
+            salePrice: variantSalePricePaise ? variantSalePricePaise + zipPricePaise : null,
+            stockQuantity: qtyPerVariant,
+          })
+        }
+      })
+
+      // Re-verify after auto-advancing
+      candidateSkus = variantsToCreate.map((v) => v.sku)
+      existingVariant = await prisma.productVariant.findFirst({
+        where: {
+          OR: [
+            { sku: { in: candidateSkus } },
+            { sku: baseSku },
+            { sku: { startsWith: `${baseSku}-` } },
+          ],
+        },
+        select: { sku: true, product: { select: { name: true } } },
+      })
+    }
 
     if (existingVariant) {
       return NextResponse.json(

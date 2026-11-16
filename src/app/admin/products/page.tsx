@@ -120,6 +120,7 @@ export default function AdminProductsPage() {
           ...prev,
           sku: prev.sku && prev.sku !== 'HEW-1001' ? prev.sku : generateNextHewSku(prodData.products),
         }))
+        return prodData.products as Product[]
       }
       if (catData.categories) setCategories(catData.categories)
     } catch (e) {
@@ -127,6 +128,7 @@ export default function AdminProductsPage() {
     } finally {
       setLoading(false)
     }
+    return []
   }
 
   useEffect(() => {
@@ -236,9 +238,23 @@ export default function AdminProductsPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to create product')
 
-      showToast('success', `Ensemble "${data.product?.name || 'Product'}" published!`)
-      resetAddForm()
-      await loadData()
+      showToast('success', `Product "${data.product?.name || 'Product'}" published!`)
+      setIsAddModalOpen(false)
+      const freshProducts = await loadData()
+      const nextSku = generateNextHewSku(freshProducts && freshProducts.length > 0 ? freshProducts : products)
+      setAddForm({
+        name: '',
+        description: '',
+        categoryId: '',
+        actualPrice: '',
+        sellingPrice: '',
+        stockQuantity: '10',
+        sku: nextSku,
+      })
+      setAddImages(['', '', '', ''])
+      setAddSizes(['S', 'M', 'L', 'XL', 'Free Size'])
+      setAddHasFeedingZip(false)
+      setAddFeedingZipPrice('200')
     } catch (err: any) {
       showToast('error', err.message || 'Error adding product')
     } finally {

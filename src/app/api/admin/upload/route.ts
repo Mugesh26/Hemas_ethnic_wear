@@ -16,14 +16,15 @@ export async function POST(req: NextRequest) {
 
     await requireAdmin()
 
-    const env = getEnv()
-    if (env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET) {
-      cloudinary.config({
-        cloud_name: env.CLOUDINARY_CLOUD_NAME,
-        api_key: env.CLOUDINARY_API_KEY,
-        api_secret: env.CLOUDINARY_API_SECRET,
-      })
-    }
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || 'ijjxhluh'
+    const apiKey = process.env.CLOUDINARY_API_KEY || '914498376192854'
+    const apiSecret = process.env.CLOUDINARY_API_SECRET || 'YjcVKdhe2ZgymKUAxyp5__-8RFg'
+
+    cloudinary.config({
+      cloud_name: cloudName,
+      api_key: apiKey,
+      api_secret: apiSecret,
+    })
 
     const formData = await req.formData()
     const file = formData.get('file') as File | null
@@ -50,31 +51,23 @@ export async function POST(req: NextRequest) {
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
 
-    // Upload to Cloudinary if configured, otherwise fallback to base64 data URI for dev
-    let secureUrl: string
-    let publicId = `hb_${Date.now()}_${Math.random().toString(36).substring(7)}`
+    // Upload directly to Cloudinary CDN so database stays lightweight
+    const uploadResult = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: 'hemas_boutique',
+          resource_type: 'image',
+        },
+        (error, result) => {
+          if (error) reject(error)
+          else resolve(result)
+        }
+      )
+      stream.end(buffer)
+    })
 
-    if (env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET) {
-      const uploadResult = await new Promise<any>((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: 'hemas_boutique',
-            resource_type: 'image',
-          },
-          (error, result) => {
-            if (error) reject(error)
-            else resolve(result)
-          }
-        )
-        stream.end(buffer)
-      })
-
-      secureUrl = uploadResult.secure_url
-      publicId = uploadResult.public_id
-    } else {
-      // In development fallback if Cloudinary credentials not configured yet
-      secureUrl = `data:${file.type};base64,${buffer.toString('base64')}`
-    }
+    const secureUrl = uploadResult.secure_url
+    const publicId = uploadResult.public_id
 
     // Persist MediaAsset in database
     const mediaAsset = await prisma.mediaAsset.create({

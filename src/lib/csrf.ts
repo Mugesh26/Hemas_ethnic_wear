@@ -27,12 +27,24 @@ export function validateCsrf(req: NextRequest): boolean {
   const cleanDomain = (d: string) => d.toLowerCase().split(':')[0].replace(/^www\./, '')
   const baseHost = cleanDomain(normalizedHost)
 
+  const isTrustedDomain = (d: string) => {
+    return (
+      d === 'hemasethnicwear.com' ||
+      d.endsWith('.hemasethnicwear.com') ||
+      d === 'hemas-boutique-ecommerce.vercel.app' ||
+      d.endsWith('.vercel.app') ||
+      d === 'localhost' ||
+      d === '127.0.0.1'
+    )
+  }
+
   if (origin) {
     try {
       const originHost = new URL(origin).hostname.toLowerCase()
       const cleanOrigin = cleanDomain(originHost)
       if (
         cleanOrigin === baseHost ||
+        (isTrustedDomain(cleanOrigin) && isTrustedDomain(baseHost)) ||
         (cleanOrigin === 'localhost' && baseHost === '127.0.0.1') ||
         (cleanOrigin === '127.0.0.1' && baseHost === 'localhost')
       ) {
@@ -51,6 +63,7 @@ export function validateCsrf(req: NextRequest): boolean {
       const cleanReferer = cleanDomain(refererHost)
       if (
         cleanReferer === baseHost ||
+        (isTrustedDomain(cleanReferer) && isTrustedDomain(baseHost)) ||
         (cleanReferer === 'localhost' && baseHost === '127.0.0.1') ||
         (cleanReferer === '127.0.0.1' && baseHost === 'localhost')
       ) {
