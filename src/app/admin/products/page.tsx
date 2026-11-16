@@ -105,6 +105,40 @@ export default function AdminProductsPage() {
     sku: '',
   })
 
+  // Quick Category Add
+  const [isQuickAddCategoryOpen, setIsQuickAddCategoryOpen] = useState(false)
+  const [quickCategoryName, setQuickCategoryName] = useState('')
+  const [quickCategoryLoading, setQuickCategoryLoading] = useState(false)
+
+  const handleQuickCreateCategory = async (isEditModal: boolean = false) => {
+    if (!quickCategoryName.trim()) return
+    setQuickCategoryLoading(true)
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: quickCategoryName.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to create category')
+
+      const newCat = data.category
+      setCategories((prev) => [...prev, newCat])
+      if (isEditModal) {
+        setEditForm((prev) => ({ ...prev, categoryId: newCat.id }))
+      } else {
+        setAddForm((prev) => ({ ...prev, categoryId: newCat.id }))
+      }
+      setQuickCategoryName('')
+      setIsQuickAddCategoryOpen(false)
+      showToast('success', `Category "${newCat.name}" created and selected!`)
+    } catch (err: any) {
+      showToast('error', err.message || 'Error creating category')
+    } finally {
+      setQuickCategoryLoading(false)
+    }
+  }
+
   const loadData = async () => {
     try {
       const [prodRes, catRes] = await Promise.all([
@@ -114,7 +148,11 @@ export default function AdminProductsPage() {
       const prodData = await prodRes.json()
       const catData = await catRes.json()
 
-      if (prodData.products) {
+      if (catData && catData.categories) {
+        setCategories(catData.categories)
+      }
+
+      if (prodData && prodData.products) {
         setProducts(prodData.products)
         setAddForm((prev) => ({
           ...prev,
@@ -122,7 +160,6 @@ export default function AdminProductsPage() {
         }))
         return prodData.products as Product[]
       }
-      if (catData.categories) setCategories(catData.categories)
     } catch (e) {
       console.error(e)
     } finally {
@@ -921,14 +958,63 @@ export default function AdminProductsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-zinc-400 font-semibold mb-1">Category *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-zinc-400 font-semibold text-xs">Category *</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickAddCategoryOpen(!isQuickAddCategoryOpen)}
+                      className="text-[11px] text-amber-400 hover:text-amber-300 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>New Category</span>
+                    </button>
+                  </div>
+
+                  {isQuickAddCategoryOpen && (
+                    <div className="mb-2 p-2.5 bg-zinc-900 border border-amber-500/40 rounded-xl space-y-2 shadow-lg">
+                      <input
+                        type="text"
+                        value={quickCategoryName}
+                        onChange={(e) => setQuickCategoryName(e.target.value)}
+                        placeholder="New category name..."
+                        className="w-full px-2.5 py-1.5 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleQuickCreateCategory(false)
+                          }
+                        }}
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsQuickAddCategoryOpen(false)
+                            setQuickCategoryName('')
+                          }}
+                          className="px-2 py-1 text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={quickCategoryLoading || !quickCategoryName.trim()}
+                          onClick={() => handleQuickCreateCategory(false)}
+                          className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black font-bold text-[10px] rounded-md transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {quickCategoryLoading ? 'Creating...' : 'Create & Select'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <select
                     required
                     value={addForm.categoryId}
                     onChange={(e) => setAddForm({ ...addForm, categoryId: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500 text-xs"
                   >
-                    <option value="">Select Category</option>
+                    <option value="">-- Select Category --</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -1112,13 +1198,24 @@ export default function AdminProductsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-zinc-400 font-semibold mb-1">Category *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-zinc-400 font-semibold text-xs">Category *</label>
+                    <a
+                      href="/admin/categories"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] text-amber-400 hover:text-amber-300 hover:underline flex items-center gap-1 font-medium"
+                    >
+                      <span>Manage Categories</span>
+                    </a>
+                  </div>
                   <select
+                    required
                     value={editForm.categoryId}
                     onChange={(e) => setEditForm({ ...editForm, categoryId: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500 text-xs"
                   >
-                    <option value="">Select Category</option>
+                    <option value="">-- Select Category --</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
