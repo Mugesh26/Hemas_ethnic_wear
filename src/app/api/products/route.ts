@@ -268,6 +268,7 @@ export async function POST(req: NextRequest) {
       imageList.push(imageUrl.trim())
     }
 
+    const seenMediaAssetIds = new Set<string>()
     for (let i = 0; i < Math.min(imageList.length, 4); i++) {
       const url = imageList[i]
       let mediaAsset = await prisma.mediaAsset.findFirst({
@@ -284,13 +285,16 @@ export async function POST(req: NextRequest) {
         })
       }
 
-      await prisma.productMedia.create({
-        data: {
-          productId: product.id,
-          mediaAssetId: mediaAsset.id,
-          sortOrder: i,
-        },
-      })
+      if (!seenMediaAssetIds.has(mediaAsset.id)) {
+        seenMediaAssetIds.add(mediaAsset.id)
+        await prisma.productMedia.create({
+          data: {
+            productId: product.id,
+            mediaAssetId: mediaAsset.id,
+            sortOrder: i,
+          },
+        })
+      }
     }
 
     const fullProduct = await prisma.product.findUnique({

@@ -20,6 +20,7 @@ import {
   Heart
 } from 'lucide-react'
 import { parseProductDescription, extractBaseSku, generateNextHewSku } from '@/lib/productMeta'
+import { compressImageClient } from '@/lib/imageCompress'
 
 const AVAILABLE_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Free Size']
 
@@ -184,11 +185,14 @@ export default function AdminProductsPage() {
     slotIndex: number,
     isEdit: boolean
   ) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const rawFile = e.target.files?.[0]
+    if (!rawFile) return
 
     setUploadingSlotIndex(slotIndex)
     try {
+      // Auto-compress large camera / smartphone photos before upload to ensure fast uploads (<400KB)
+      const file = await compressImageClient(rawFile)
+
       const data = new FormData()
       data.append('file', file)
       const productName = isEdit ? editForm.name : addForm.name
@@ -1155,10 +1159,14 @@ export default function AdminProductsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || uploadingSlotIndex !== null}
                   className="px-5 py-2.5 rounded-xl font-bold text-black bg-amber-500 hover:bg-amber-400 shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? 'Publishing...' : 'Publish Product'}
+                  {submitting
+                    ? 'Publishing Product...'
+                    : uploadingSlotIndex !== null
+                    ? `Uploading View ${uploadingSlotIndex + 1}...`
+                    : 'Publish Product'}
                 </button>
               </div>
             </form>
@@ -1356,10 +1364,14 @@ export default function AdminProductsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || uploadingSlotIndex !== null}
                   className="px-5 py-2.5 rounded-xl font-bold text-black bg-amber-500 hover:bg-amber-400 shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? 'Saving Changes...' : 'Save Product Changes'}
+                  {submitting
+                    ? 'Saving Changes...'
+                    : uploadingSlotIndex !== null
+                    ? `Uploading View ${uploadingSlotIndex + 1}...`
+                    : 'Save Product Changes'}
                 </button>
               </div>
             </form>

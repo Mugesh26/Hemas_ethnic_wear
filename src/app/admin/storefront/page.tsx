@@ -18,6 +18,7 @@ import {
   AlertCircle
 } from 'lucide-react'
 import { HeroSlide, DEFAULT_STOREFRONT_CONFIG } from '@/lib/storefrontConfig'
+import { compressImageClient } from '@/lib/imageCompress'
 
 export default function AdminStorefrontBannersPage() {
   const [config, setConfig] = useState(DEFAULT_STOREFRONT_CONFIG)
@@ -57,11 +58,12 @@ export default function AdminStorefrontBannersPage() {
 
   // Handle uploading background image for a specific slide
   const handleSlideImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, slideIndex: number) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const rawFile = e.target.files?.[0]
+    if (!rawFile) return
 
     setUploadingSlideIndex(slideIndex)
     try {
+      const file = await compressImageClient(rawFile, 2560, 0.88)
       const formData = new FormData()
       formData.append('file', file)
       formData.append('altText', `Hero Banner Slide ${slideIndex + 1}`)

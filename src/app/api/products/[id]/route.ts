@@ -239,6 +239,7 @@ export async function PUT(
       })
 
       // Link or create media assets with sortOrder 0, 1, 2, 3
+      const seenMediaAssetIds = new Set<string>()
       for (let i = 0; i < validImages.length; i++) {
         const url = validImages[i].trim()
         let mediaAsset = await prisma.mediaAsset.findFirst({
@@ -255,13 +256,16 @@ export async function PUT(
           })
         }
 
-        await prisma.productMedia.create({
-          data: {
-            productId: id,
-            mediaAssetId: mediaAsset.id,
-            sortOrder: i,
-          },
-        })
+        if (!seenMediaAssetIds.has(mediaAsset.id)) {
+          seenMediaAssetIds.add(mediaAsset.id)
+          await prisma.productMedia.create({
+            data: {
+              productId: id,
+              mediaAssetId: mediaAsset.id,
+              sortOrder: i,
+            },
+          })
+        }
       }
     }
 
