@@ -39,7 +39,15 @@ export async function POST(req: NextRequest) {
 
     const { target, type, otp, purpose, newPassword } = parsed.data
     const normalizedTarget = target.trim().toLowerCase()
-    const cleanPhone = normalizedTarget.replace(/[^0-9]/g, '')
+    const rawDigits = normalizedTarget.replace(/[^0-9]/g, '')
+    const cleanPhone = rawDigits.length > 10 ? rawDigits.slice(-10) : rawDigits
+
+    if (type === 'MOBILE' && cleanPhone.length !== 10) {
+      return NextResponse.json(
+        { error: 'Please enter a valid 10-digit mobile number' },
+        { status: 400 }
+      )
+    }
 
     const challengeTarget = type === 'EMAIL' ? normalizedTarget : `phone_${cleanPhone}@mobile.local`
 
@@ -99,7 +107,7 @@ export async function POST(req: NextRequest) {
           OR: [
             { mobileNumber: cleanPhone },
             { mobileNumber: `+91${cleanPhone}` },
-            { mobileNumber: cleanPhone.replace(/^91/, '') }
+            { mobileNumber: `91${cleanPhone}` },
           ]
         }
       })
@@ -121,7 +129,14 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      const passwordHash = await bcrypt.hash(newPassword, 10)
+      if (user.role === 'SUPER_ADMIN' || user.role === 'STAFF') {
+        return NextResponse.json(
+          { error: 'Administrative password resets must be performed via account owner CLI or settings.' },
+          { status: 403 }
+        )
+      }
+
+      const passwordHash = await bcrypt.hash(newPassword, 12)
       const updatedUser = await prisma.user.update({
         where: { id: user.id },
         data: {
@@ -149,18 +164,21 @@ export async function POST(req: NextRequest) {
     // HANDLE CONTACT VERIFICATION
     if (purpose === 'VERIFY_CONTACT') {
       const currentSession = await getSession()
-      const targetUserId = currentSession?.userId || user?.id
-
-      if (targetUserId) {
-        await prisma.user.update({
-          where: { id: targetUserId },
-          data: {
-            emailVerified: type === 'EMAIL' ? new Date() : undefined,
-            mobileVerified: type === 'MOBILE' ? new Date() : undefined,
-            ...(type === 'MOBILE' && { mobileNumber: cleanPhone }),
-          },
-        })
+      if (!currentSession) {
+        return NextResponse.json(
+          { error: 'Unauthorized: Sign in required to verify contact details' },
+          { status: 401 }
+        )
       }
+
+      await prisma.user.update({
+        where: { id: currentSession.userId },
+        data: {
+          emailVerified: type === 'EMAIL' ? new Date() : undefined,
+          mobileVerified: type === 'MOBILE' ? new Date() : undefined,
+          ...(type === 'MOBILE' && { mobileNumber: cleanPhone }),
+        },
+      })
 
       return NextResponse.json({
         success: true,

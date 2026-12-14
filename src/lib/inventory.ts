@@ -1,13 +1,15 @@
 import { Prisma } from '@prisma/client'
 
 /**
- * Decrements stock for the purchased variant and keeps its sibling Standard / Feeding Zip
- * variant for the same physical size in sync (clamped at 0 so stock never goes negative).
+ * Atomically decrements stock for the purchased variant (preventing concurrent oversells
+ * when enforceStock is true) and keeps its sibling Standard / Feeding Zip variant for the
+ * same physical size in sync (clamped at 0 so stock never goes negative).
  */
 export async function decrementVariantStock(
   tx: Prisma.TransactionClient,
   variantId: string,
-  quantity: number
+  quantity: number,
+  options: { enforceStock?: boolean } = {}
 ): Promise<void> {
   if (!variantId || quantity <= 0) return
 
@@ -15,13 +17,34 @@ export async function decrementVariantStock(
     where: { id: variantId },
     select: { id: true, productId: true, size: true, color: true, stockQuantity: true },
   })
-  if (!variant) return
+  if (!variant) {
+    if (options.enforceStock) {
+      throw new Error('Product variant is no longer available.')
+    }
+    return
+  }
 
-  const nextStock = Math.max(0, variant.stockQuantity - quantity)
-  await tx.productVariant.update({
-    where: { id: variant.id },
-    data: { stockQuantity: nextStock },
-  })
+  if (options.enforceStock) {
+    const updated = await tx.productVariant.updateMany({
+      where: {
+        id: variant.id,
+        stockQuantity: { gte: quantity },
+      },
+      data: {
+        stockQuantity: { decrement: quantity },
+      },
+    })
+
+    if (updated.count === 0) {
+      throw new Error('Insufficient stock remaining for one or more items in your order.')
+    }
+  } else {
+    const nextStock = Math.max(0, variant.stockQuantity - quantity)
+    await tx.productVariant.update({
+      where: { id: variant.id },
+      data: { stockQuantity: nextStock },
+    })
+  }
 
   if (variant.size && (variant.color === 'Standard' || variant.color === 'Feeding Zip')) {
     const siblingColor = variant.color === 'Standard' ? 'Feeding Zip' : 'Standard'

@@ -38,6 +38,8 @@ export async function POST(req: NextRequest) {
 
     const { target, type, purpose } = parsed.data
     const normalizedTarget = target.trim().toLowerCase()
+    const rawDigits = normalizedTarget.replace(/[^0-9]/g, '')
+    const tenDigitPhone = rawDigits.length > 10 ? rawDigits.slice(-10) : rawDigits
 
     // If purpose is FORGOT_PASSWORD, check if user exists
     let existingUser = null
@@ -46,15 +48,20 @@ export async function POST(req: NextRequest) {
         where: { email: normalizedTarget },
       })
     } else {
-      const cleanPhone = normalizedTarget.replace(/[^0-9]/g, '')
+      if (tenDigitPhone.length !== 10) {
+        return NextResponse.json(
+          { error: 'Please enter a valid 10-digit mobile number' },
+          { status: 400 }
+        )
+      }
       existingUser = await prisma.user.findFirst({
         where: {
           OR: [
-            { mobileNumber: cleanPhone },
-            { mobileNumber: `+91${cleanPhone}` },
-            { mobileNumber: cleanPhone.replace(/^91/, '') }
-          ]
-        }
+            { mobileNumber: tenDigitPhone },
+            { mobileNumber: `+91${tenDigitPhone}` },
+            { mobileNumber: `91${tenDigitPhone}` },
+          ],
+        },
       })
     }
 
@@ -97,12 +104,11 @@ export async function POST(req: NextRequest) {
       })
     } else {
       // Mobile SMS OTP
-      const cleanPhone = normalizedTarget.replace(/[^0-9]/g, '')
-      const msg91RequestId = `req_${Date.now()}_${Math.floor(Math.random() * 10000)}`
+      const msg91RequestId = `req_${Date.now()}_${crypto.randomInt(1000, 10000)}`
 
       await prisma.mobileOtpAttempt.create({
         data: {
-          mobileNumber: cleanPhone,
+          mobileNumber: tenDigitPhone,
           msg91RequestId,
           purpose,
           status: 'PENDING',
@@ -113,7 +119,7 @@ export async function POST(req: NextRequest) {
       // Also store challenge for local verification fallback
       await prisma.emailOtpChallenge.create({
         data: {
-          email: `phone_${cleanPhone}@mobile.local`,
+          email: `phone_${tenDigitPhone}@mobile.local`,
           otpHash,
           purpose,
           expiresAt,
@@ -122,14 +128,14 @@ export async function POST(req: NextRequest) {
       })
 
       await sendOtpSms({
-        mobile: cleanPhone,
+        mobile: tenDigitPhone,
         otp: otpNumber,
         purpose,
       })
 
       return NextResponse.json({
         success: true,
-        message: `A 6-digit verification code has been dispatched to ${cleanPhone}`,
+        message: `A 6-digit verification code has been dispatched to ${tenDigitPhone}`,
         demoOtp: process.env.NODE_ENV !== 'production' ? otpNumber : undefined,
       })
     }

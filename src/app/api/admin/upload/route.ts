@@ -16,9 +16,17 @@ export async function POST(req: NextRequest) {
 
     await requireAdmin()
 
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || 'ijjxhluh'
-    const apiKey = process.env.CLOUDINARY_API_KEY || '914498376192854'
-    const apiSecret = process.env.CLOUDINARY_API_SECRET || 'YjcVKdhe2ZgymKUAxyp5__-8RFg'
+    const env = getEnv()
+    const cloudName = env.CLOUDINARY_CLOUD_NAME
+    const apiKey = env.CLOUDINARY_API_KEY
+    const apiSecret = env.CLOUDINARY_API_SECRET
+
+    if (!cloudName || !apiKey || !apiSecret) {
+      return NextResponse.json(
+        { error: 'Cloudinary credentials are not configured on server' },
+        { status: 500 }
+      )
+    }
 
     cloudinary.config({
       cloud_name: cloudName,

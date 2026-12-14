@@ -27,12 +27,23 @@ export function validateCsrf(req: NextRequest): boolean {
   const cleanDomain = (d: string) => d.toLowerCase().split(':')[0].replace(/^www\./, '')
   const baseHost = cleanDomain(normalizedHost)
 
+  const configuredVercelHost = process.env.VERCEL_URL ? cleanDomain(process.env.VERCEL_URL) : ''
+  let configuredAppHost = ''
+  if (process.env.NEXT_PUBLIC_APP_URL) {
+    try {
+      configuredAppHost = cleanDomain(new URL(process.env.NEXT_PUBLIC_APP_URL).hostname)
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
   const isTrustedDomain = (d: string) => {
     return (
       d === 'hemasethnicwear.com' ||
       d.endsWith('.hemasethnicwear.com') ||
       d === 'hemas-boutique-ecommerce.vercel.app' ||
-      d.endsWith('.vercel.app') ||
+      (configuredVercelHost !== '' && d === configuredVercelHost) ||
+      (configuredAppHost !== '' && d === configuredAppHost) ||
       d === 'localhost' ||
       d === '127.0.0.1'
     )

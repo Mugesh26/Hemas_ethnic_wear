@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import crypto from 'node:crypto'
 import prisma from '@/backend/db/prisma'
 import { getSession, requireAuth, requireAdmin } from '@/backend/auth/session'
 import { checkRateLimit } from '@/lib/rateLimit'
@@ -167,7 +168,7 @@ export async function POST(req: NextRequest) {
     const tax = Math.round(subtotal * 0.05) // 5% GST
     const shippingCharge = subtotal > 200000 ? 0 : 15000 // Free over ₹2000, else ₹150
     const total = subtotal + tax + shippingCharge
-    const orderNumber = `HB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)}`
+    const orderNumber = `HB-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 1000)}`
 
     // Create order transaction with atomic stock decrement and oversell protection
     const order = await prisma.$transaction(async (tx) => {
@@ -205,10 +206,10 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      // If Cash On Delivery, commit stock decrement immediately
+      // If Cash On Delivery, commit atomic stock decrement immediately
       if (paymentMethod === 'COD') {
         for (const item of cartItems) {
-          await decrementVariantStock(tx, item.variantId, item.quantity)
+          await decrementVariantStock(tx, item.variantId, item.quantity, { enforceStock: true })
         }
       }
 

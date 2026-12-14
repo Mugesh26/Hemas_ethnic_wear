@@ -9,6 +9,13 @@ const publicCustomerRoutes = [
   '/orders',
   '/login',
   '/register',
+  '/privacy-policy',
+  '/refund-policy',
+  '/return-policy',
+  '/shipping-policy',
+  '/terms',
+  '/terms-and-conditions',
+  '/manifest.webmanifest',
   '/robots.txt',
   '/sitemap.xml',
 ]
@@ -20,6 +27,10 @@ function applySecurityHeaders(res: NextResponse): NextResponse {
   res.headers.set('X-XSS-Protection', '1; mode=block')
   res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  res.headers.set(
+    'Content-Security-Policy',
+    "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+  )
   return res
 }
 
