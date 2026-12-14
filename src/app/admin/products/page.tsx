@@ -19,7 +19,14 @@ import {
   Sparkles,
   Heart
 } from 'lucide-react'
-import { parseProductDescription, extractBaseSku, generateNextHewSku } from '@/lib/productMeta'
+import {
+  parseProductDescription,
+  extractBaseSku,
+  generateNextHewSku,
+  getSizeStockMap,
+  getProductTotalStock,
+  getVariantForSize,
+} from '@/lib/productMeta'
 import { compressImageClient } from '@/lib/imageCompress'
 
 const AVAILABLE_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Free Size']
@@ -72,8 +79,15 @@ export default function AdminProductsPage() {
 
   // 4 image slots for Add Modal
   const [addImages, setAddImages] = useState<string[]>(['', '', '', ''])
-  // Sizing and Mother Feed Zip for Add Modal
+  // Sizing, Per-Size Stock, and Mother Feed Zip for Add Modal
   const [addSizes, setAddSizes] = useState<string[]>(['S', 'M', 'L', 'XL', 'Free Size'])
+  const [addSizeStocks, setAddSizeStocks] = useState<Record<string, string>>({
+    S: '10',
+    M: '10',
+    L: '10',
+    XL: '10',
+    'Free Size': '10',
+  })
   const [addHasFeedingZip, setAddHasFeedingZip] = useState<boolean>(false)
   const [addFeedingZipPrice, setAddFeedingZipPrice] = useState<string>('200')
 
@@ -90,8 +104,11 @@ export default function AdminProductsPage() {
 
   // 4 image slots for Edit Modal
   const [editImages, setEditImages] = useState<string[]>(['', '', '', ''])
-  // Sizing and Mother Feed Zip for Edit Modal
+  // Sizing, Per-Size Stock, and Mother Feed Zip for Edit Modal
   const [editSizes, setEditSizes] = useState<string[]>(['Free Size'])
+  const [editSizeStocks, setEditSizeStocks] = useState<Record<string, string>>({
+    'Free Size': '10',
+  })
   const [editHasFeedingZip, setEditHasFeedingZip] = useState<boolean>(false)
   const [editFeedingZipPrice, setEditFeedingZipPrice] = useState<string>('200')
 
@@ -229,8 +246,31 @@ export default function AdminProductsPage() {
     }
   }
 
+  const buildDefaultSizeStocks = (sizesList: string[], qty: string = '10'): Record<string, string> => {
+    const out: Record<string, string> = {}
+    for (const sz of sizesList) {
+      out[sz] = qty
+    }
+    return out
+  }
+
+  const buildNumericSizeStocks = (
+    sizesList: string[],
+    map: Record<string, string>,
+    fallback: string
+  ): Record<string, number> => {
+    const fallbackNum = Math.max(0, Number(fallback) || 0)
+    const out: Record<string, number> = {}
+    for (const sz of sizesList) {
+      const raw = map[sz]
+      out[sz] = raw !== undefined && raw !== '' ? Math.max(0, Math.floor(Number(raw) || 0)) : fallbackNum
+    }
+    return out
+  }
+
   const resetAddForm = () => {
     const nextSku = generateNextHewSku(products)
+    const defaultSizes = ['S', 'M', 'L', 'XL', 'Free Size']
     setAddForm({
       name: '',
       description: '',
@@ -241,7 +281,8 @@ export default function AdminProductsPage() {
       sku: nextSku,
     })
     setAddImages(['', '', '', ''])
-    setAddSizes(['S', 'M', 'L', 'XL', 'Free Size'])
+    setAddSizes(defaultSizes)
+    setAddSizeStocks(buildDefaultSizeStocks(defaultSizes, '10'))
     setAddHasFeedingZip(false)
     setAddFeedingZipPrice('200')
     setIsAddModalOpen(false)
@@ -253,6 +294,7 @@ export default function AdminProductsPage() {
 
     try {
       const filteredImages = addImages.filter((img) => img.trim().length > 0)
+      const numericSizeStocks = buildNumericSizeStocks(addSizes, addSizeStocks, addForm.stockQuantity)
 
       const payload = {
         name: addForm.name.trim(),
@@ -263,6 +305,7 @@ export default function AdminProductsPage() {
         price: addForm.actualPrice || addForm.sellingPrice,
         salePrice: addForm.sellingPrice || null,
         stockQuantity: Number(addForm.stockQuantity) || 0,
+        sizeStocks: numericSizeStocks,
         sku: addForm.sku.trim(),
         images: filteredImages,
         sizes: addSizes,
@@ -283,6 +326,7 @@ export default function AdminProductsPage() {
       setIsAddModalOpen(false)
       const freshProducts = await loadData()
       const nextSku = generateNextHewSku(freshProducts && freshProducts.length > 0 ? freshProducts : products)
+      const defaultSizes = ['S', 'M', 'L', 'XL', 'Free Size']
       setAddForm({
         name: '',
         description: '',
@@ -293,7 +337,8 @@ export default function AdminProductsPage() {
         sku: nextSku,
       })
       setAddImages(['', '', '', ''])
-      setAddSizes(['S', 'M', 'L', 'XL', 'Free Size'])
+      setAddSizes(defaultSizes)
+      setAddSizeStocks(buildDefaultSizeStocks(defaultSizes, '10'))
       setAddHasFeedingZip(false)
       setAddFeedingZipPrice('200')
     } catch (err: any) {
@@ -330,8 +375,15 @@ export default function AdminProductsPage() {
       sku: extractBaseSku(primaryVariant?.sku) || '',
     })
 
-    // Sizing and Mother Feed Zip
-    setEditSizes(meta.sizes && meta.sizes.length > 0 ? meta.sizes : ['Free Size'])
+    // Sizing, Per-Size Stock, and Mother Feed Zip
+    const resolvedSizes = meta.sizes && meta.sizes.length > 0 ? meta.sizes : ['Free Size']
+    setEditSizes(resolvedSizes)
+    const sizeMap = getSizeStockMap(p.variants, resolvedSizes)
+    const stringSizeMap: Record<string, string> = {}
+    for (const sz of resolvedSizes) {
+      stringSizeMap[sz] = String(sizeMap[sz] ?? 0)
+    }
+    setEditSizeStocks(stringSizeMap)
     setEditHasFeedingZip(meta.hasFeedingZip)
     setEditFeedingZipPrice(String(meta.feedingZipPrice || 200))
 
@@ -353,6 +405,7 @@ export default function AdminProductsPage() {
 
     try {
       const filteredImages = editImages.filter((img) => img.trim().length > 0)
+      const numericSizeStocks = buildNumericSizeStocks(editSizes, editSizeStocks, editForm.stockQuantity)
 
       const payload = {
         name: editForm.name.trim(),
@@ -363,6 +416,7 @@ export default function AdminProductsPage() {
         price: editForm.actualPrice || editForm.sellingPrice,
         salePrice: editForm.sellingPrice || null,
         stockQuantity: Number(editForm.stockQuantity) || 0,
+        sizeStocks: numericSizeStocks,
         sku: editForm.sku.trim(),
         images: filteredImages,
         sizes: editSizes,
@@ -401,17 +455,17 @@ export default function AdminProductsPage() {
         setProducts((prev) =>
           prev.map((p) => {
             if (p.id === productId) {
-              const updatedVariants = [...p.variants]
-              if (updatedVariants[0]) {
-                updatedVariants[0] = { ...updatedVariants[0], stockQuantity: editingStockValue }
-              }
+              const updatedVariants = p.variants.map((v) => ({
+                ...v,
+                stockQuantity: editingStockValue,
+              }))
               return { ...p, variants: updatedVariants }
             }
             return p
           })
         )
         setEditingStockId(null)
-        showToast('success', 'Stock count updated.')
+        showToast('success', `Updated stock to ${editingStockValue} pieces per size.`)
       }
     } catch (e) {
       console.error(e)
@@ -436,17 +490,29 @@ export default function AdminProductsPage() {
 
   const toggleSize = (size: string, isEdit: boolean) => {
     if (isEdit) {
-      setEditSizes((prev) =>
-        prev.includes(size)
-          ? (prev.length > 1 ? prev.filter((s) => s !== size) : prev)
-          : [...prev, size]
-      )
+      setEditSizes((prev) => {
+        const removing = prev.includes(size)
+        if (removing) {
+          return prev.length > 1 ? prev.filter((s) => s !== size) : prev
+        }
+        setEditSizeStocks((sMap) => ({
+          ...sMap,
+          [size]: sMap[size] !== undefined ? sMap[size] : editForm.stockQuantity || '10',
+        }))
+        return [...prev, size]
+      })
     } else {
-      setAddSizes((prev) =>
-        prev.includes(size)
-          ? (prev.length > 1 ? prev.filter((s) => s !== size) : prev)
-          : [...prev, size]
-      )
+      setAddSizes((prev) => {
+        const removing = prev.includes(size)
+        if (removing) {
+          return prev.length > 1 ? prev.filter((s) => s !== size) : prev
+        }
+        setAddSizeStocks((sMap) => ({
+          ...sMap,
+          [size]: sMap[size] !== undefined ? sMap[size] : addForm.stockQuantity || '10',
+        }))
+        return [...prev, size]
+      })
     }
   }
 
@@ -573,25 +639,43 @@ export default function AdminProductsPage() {
     )
   }
 
-  // Render Sizing Options & Mother Feeding Zip Section
+  // Render Sizing Options, Per-Size Stock & Mother Feeding Zip Section
   const renderSizingAndFeedingZip = (
     sizes: string[],
+    sizeStocks: Record<string, string>,
+    setSizeStocks: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+    defaultStock: string,
+    setDefaultStock: (val: string) => void,
     hasFeedingZip: boolean,
     setHasFeedingZip: (val: boolean) => void,
     feedingZipPrice: string,
     setFeedingZipPrice: (val: string) => void,
     isEdit: boolean
   ) => {
+    const totalEnteredStock = sizes.reduce((sum, sz) => {
+      const val = Number(sizeStocks[sz] ?? defaultStock ?? 0)
+      return sum + (Number.isFinite(val) && val > 0 ? Math.floor(val) : 0)
+    }, 0)
+
+    const applyToAllSizes = () => {
+      const val = defaultStock !== '' ? String(Math.max(0, Math.floor(Number(defaultStock) || 0))) : '0'
+      const updated: Record<string, string> = { ...sizeStocks }
+      for (const sz of sizes) {
+        updated[sz] = val
+      }
+      setSizeStocks(updated)
+    }
+
     return (
       <div className="space-y-4">
-        {/* Sizing Pills */}
-        <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-2.5">
+        {/* Sizing Pills & Per-Size Stock */}
+        <div className="p-4 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-3.5">
           <div className="flex items-center justify-between">
             <label className="block text-zinc-300 font-bold text-xs uppercase tracking-wider">
-              Available Sizes *
+              Available Sizes &amp; Stock Per Size *
             </label>
-            <span className="text-[10px] text-zinc-500">
-              Click to toggle sizes available in stock
+            <span className="text-[10px] text-amber-400 font-semibold">
+              Total: {totalEnteredStock} pieces across {sizes.length} {sizes.length === 1 ? 'size' : 'sizes'}
             </span>
           </div>
 
@@ -614,6 +698,75 @@ export default function AdminProductsPage() {
                 </button>
               )
             })}
+          </div>
+
+          {/* Per-Size Stock Quantity Grid */}
+          <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-zinc-300">
+                Stock Quantity for Each Size (set <span className="text-red-400 font-mono">0</span> if sold out)
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-zinc-500">Quick fill:</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={defaultStock}
+                  onChange={(e) => setDefaultStock(e.target.value)}
+                  className="w-16 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-white font-mono text-xs text-center focus:outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={applyToAllSizes}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-[10px] font-semibold border border-zinc-700 cursor-pointer transition-colors"
+                >
+                  Apply to All
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {sizes.map((sz) => {
+                const rawVal = sizeStocks[sz] ?? defaultStock ?? '10'
+                const numericVal = Number(rawVal)
+                const isZero = !isNaN(numericVal) && numericVal <= 0
+
+                return (
+                  <div
+                    key={sz}
+                    className={`p-2.5 rounded-xl border flex flex-col gap-1.5 transition-colors ${
+                      isZero
+                        ? 'bg-red-950/25 border-red-800/60'
+                        : 'bg-zinc-900/90 border-zinc-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">{sz}</span>
+                      {isZero ? (
+                        <span className="text-[9px] font-bold text-red-400 bg-red-950/80 px-1.5 py-0.5 rounded">
+                          ✕ Sold Out
+                        </span>
+                      ) : (
+                        <span className="text-[9px] text-emerald-400 font-medium">pcs</span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      value={rawVal}
+                      onChange={(e) =>
+                        setSizeStocks((prev) => ({
+                          ...prev,
+                          [sz]: e.target.value,
+                        }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700/80 text-white font-mono text-xs focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
 
@@ -774,7 +927,7 @@ export default function AdminProductsPage() {
                     p.media[0]?.mediaAsset?.secureUrl ||
                     'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80'
                   const photosCount = p.media?.length || 0
-                  const totalStock = p.variants.reduce((acc, v) => acc + (v.stockQuantity || 0), 0)
+                  const totalStock = getProductTotalStock(p.variants)
                   const inStock = totalStock > 0
                   const isEditingThisStock = editingStockId === p.id
 
@@ -818,14 +971,25 @@ export default function AdminProductsPage() {
                           {extractBaseSku(variant?.sku) || 'N/A'}
                         </div>
                         <div className="flex flex-wrap gap-1 mt-1">
-                          {sizesList.map((sz) => (
-                            <span
-                              key={String(sz)}
-                              className="text-[9px] font-bold bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded"
-                            >
-                              {String(sz)}
-                            </span>
-                          ))}
+                          {sizesList.map((sz) => {
+                            const sizeName = String(sz)
+                            const matched = getVariantForSize(p.variants, sizeName, false)
+                            const qty = matched ? matched.stockQuantity : 0
+                            const soldOut = qty <= 0
+                            return (
+                              <span
+                                key={sizeName}
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${
+                                  soldOut
+                                    ? 'bg-red-950/50 text-red-400 border-red-900/50 line-through'
+                                    : 'bg-zinc-800 text-zinc-300 border-zinc-700/50'
+                                }`}
+                                title={soldOut ? `${sizeName}: Sold Out` : `${sizeName}: ${qty} pieces`}
+                              >
+                                {sizeName}:{qty}
+                              </span>
+                            )
+                          })}
                         </div>
                       </td>
 
@@ -892,10 +1056,10 @@ export default function AdminProductsPage() {
                             <button
                               onClick={() => {
                                 setEditingStockId(p.id)
-                                setEditingStockValue(totalStock)
+                                setEditingStockValue(variant?.stockQuantity ?? 10)
                               }}
                               className="p-1 text-zinc-500 hover:text-amber-400 rounded cursor-pointer"
-                              title="Quick Edit Stock"
+                              title="Quick Edit Stock Per Size"
                             >
                               <Edit2 className="w-3 h-3" />
                             </button>
@@ -1113,27 +1277,19 @@ export default function AdminProductsPage() {
                 )}
               </div>
 
-              {/* Sizing & Mother Feed Zip Add-on Controls */}
+              {/* Sizing, Per-Size Stock & Mother Feed Zip Add-on Controls */}
               {renderSizingAndFeedingZip(
                 addSizes,
+                addSizeStocks,
+                setAddSizeStocks,
+                addForm.stockQuantity,
+                (val) => setAddForm((prev) => ({ ...prev, stockQuantity: val })),
                 addHasFeedingZip,
                 setAddHasFeedingZip,
                 addFeedingZipPrice,
                 setAddFeedingZipPrice,
                 false
               )}
-
-              <div>
-                <label className="block text-zinc-400 font-semibold mb-1">Stock Units Available *</label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  value={addForm.stockQuantity}
-                  onChange={(e) => setAddForm({ ...addForm, stockQuantity: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
 
               {/* 4 Image Slots Section */}
               {renderImageSlots(addImages, setAddImages, false)}
@@ -1318,27 +1474,19 @@ export default function AdminProductsPage() {
                 )}
               </div>
 
-              {/* Sizing & Mother Feed Zip Add-on Controls */}
+              {/* Sizing, Per-Size Stock & Mother Feed Zip Add-on Controls */}
               {renderSizingAndFeedingZip(
                 editSizes,
+                editSizeStocks,
+                setEditSizeStocks,
+                editForm.stockQuantity,
+                (val) => setEditForm((prev) => ({ ...prev, stockQuantity: val })),
                 editHasFeedingZip,
                 setEditHasFeedingZip,
                 editFeedingZipPrice,
                 setEditFeedingZipPrice,
                 true
               )}
-
-              <div>
-                <label className="block text-zinc-400 font-semibold mb-1">Stock Units Available *</label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  value={editForm.stockQuantity}
-                  onChange={(e) => setEditForm({ ...editForm, stockQuantity: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-white focus:outline-none focus:border-amber-500"
-                />
-              </div>
 
               {/* 4 Image Slots Section */}
               {renderImageSlots(editImages, setEditImages, true)}

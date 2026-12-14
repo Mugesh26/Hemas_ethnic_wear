@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/backend/db/prisma'
 import { requireAdmin } from '@/backend/auth/session'
 import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
-import { serializeProductDescription, generateNextHewSku } from '@/lib/productMeta'
+import {
+  serializeProductDescription,
+  generateNextHewSku,
+  buildSizeVariants,
+} from '@/lib/productMeta'
 
 export async function GET(req: NextRequest) {
   try {
@@ -64,6 +68,7 @@ export async function POST(req: NextRequest) {
       actualPrice,
       sellingPrice,
       stockQuantity,
+      sizeStocks,
       images,
       imageUrl,
       sku,
@@ -130,41 +135,21 @@ export async function POST(req: NextRequest) {
       baseSku = generateNextHewSku(existingHewVariants.map((v) => v.sku))
     }
 
-    // Generate variants for each size (and feeding zip add-on if enabled)
-    const variantsToCreate: any[] = []
+    // Generate variants for each size (and feeding zip add-on if enabled) with per-size stock
     const parsedStock = stockQuantity !== undefined && stockQuantity !== null && stockQuantity !== ''
       ? Number(stockQuantity)
       : 10
-    const safeStock = isNaN(parsedStock) || parsedStock < 0 ? 0 : parsedStock
-    const qtyPerVariant = effectiveSizes.length > 0 ? Math.floor(safeStock / effectiveSizes.length) : safeStock
+    const safeDefaultStock = isNaN(parsedStock) || parsedStock < 0 ? 0 : Math.floor(parsedStock)
 
-    effectiveSizes.forEach((sz) => {
-      const cleanSz = sz.replace(/[^a-zA-Z0-9]/g, '')
-      const targetSku = effectiveSizes.length === 1 && cleanSz === 'FreeSize' && !effectiveFeedingZip
-        ? baseSku
-        : `${baseSku}-${cleanSz}`
-
-      // Standard variant for this size
-      variantsToCreate.push({
-        sku: targetSku,
-        size: sz,
-        color: 'Standard',
-        price: variantPricePaise,
-        salePrice: variantSalePricePaise,
-        stockQuantity: qtyPerVariant,
-      })
-
-      // Add-on variant with mother feeding zip if enabled
-      if (effectiveFeedingZip) {
-        variantsToCreate.push({
-          sku: `${baseSku}-${cleanSz}-ZIP`,
-          size: sz,
-          color: 'Feeding Zip',
-          price: variantPricePaise + zipPricePaise,
-          salePrice: variantSalePricePaise ? variantSalePricePaise + zipPricePaise : null,
-          stockQuantity: qtyPerVariant,
-        })
-      }
+    let variantsToCreate = buildSizeVariants({
+      baseSku,
+      sizes: effectiveSizes,
+      hasFeedingZip: effectiveFeedingZip,
+      pricePaise: variantPricePaise,
+      salePricePaise: variantSalePricePaise,
+      zipPricePaise,
+      defaultStockPerSize: safeDefaultStock,
+      sizeStocks,
     })
 
     // Pre-check for base SKU or variant SKU collisions to prevent database crashes
@@ -188,32 +173,15 @@ export async function POST(req: NextRequest) {
       })
       baseSku = generateNextHewSku(allHewVariants.map((v) => v.sku))
 
-      variantsToCreate.length = 0
-      effectiveSizes.forEach((sz) => {
-        const cleanSz = sz.replace(/[^a-zA-Z0-9]/g, '')
-        const targetSku = effectiveSizes.length === 1 && cleanSz === 'FreeSize' && !effectiveFeedingZip
-          ? baseSku
-          : `${baseSku}-${cleanSz}`
-
-        variantsToCreate.push({
-          sku: targetSku,
-          size: sz,
-          color: 'Standard',
-          price: variantPricePaise,
-          salePrice: variantSalePricePaise,
-          stockQuantity: qtyPerVariant,
-        })
-
-        if (effectiveFeedingZip) {
-          variantsToCreate.push({
-            sku: `${baseSku}-${cleanSz}-ZIP`,
-            size: sz,
-            color: 'Feeding Zip',
-            price: variantPricePaise + zipPricePaise,
-            salePrice: variantSalePricePaise ? variantSalePricePaise + zipPricePaise : null,
-            stockQuantity: qtyPerVariant,
-          })
-        }
+      variantsToCreate = buildSizeVariants({
+        baseSku,
+        sizes: effectiveSizes,
+        hasFeedingZip: effectiveFeedingZip,
+        pricePaise: variantPricePaise,
+        salePricePaise: variantSalePricePaise,
+        zipPricePaise,
+        defaultStockPerSize: safeDefaultStock,
+        sizeStocks,
       })
 
       // Re-verify after auto-advancing

@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/backend/db/prisma'
 import { requireAdmin } from '@/backend/auth/session'
 import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
-import { serializeProductDescription, parseProductDescription, extractBaseSku } from '@/lib/productMeta'
+import {
+  serializeProductDescription,
+  parseProductDescription,
+  extractBaseSku,
+  buildSizeVariants,
+  resolveSizeStock,
+  getSizeStockMap,
+} from '@/lib/productMeta'
 
 export async function GET(
   req: NextRequest,
@@ -58,6 +65,7 @@ export async function PUT(
       actualPrice,
       sellingPrice,
       stockQuantity,
+      sizeStocks,
       sku,
       isPublished,
       images,
@@ -135,45 +143,31 @@ export async function PUT(
     const baseSku = sku?.trim()?.toUpperCase() || extractBaseSku(existingProduct?.variants[0]?.sku) || `HEW-${id.slice(0, 4).toUpperCase()}`
     const effectiveBasePrice = variantPricePaise ?? existingProduct?.variants[0]?.price ?? 199900
     const effectiveSalePrice = variantSalePricePaise !== undefined ? variantSalePricePaise : (existingProduct?.variants[0]?.salePrice ?? null)
-    
+
     const parsedStock = stockQuantity !== undefined && stockQuantity !== null && stockQuantity !== ''
       ? Number(stockQuantity)
       : (existingProduct?.variants[0]?.stockQuantity ?? 10)
-    const safeStock = isNaN(parsedStock) || parsedStock < 0 ? 0 : parsedStock
-    const qtyPerVariant = effectiveSizes.length > 0 ? Math.floor(safeStock / effectiveSizes.length) : safeStock
+    const safeDefaultStock = isNaN(parsedStock) || parsedStock < 0 ? 0 : Math.floor(parsedStock)
 
-    // Construct target variants
-    const newVariants: any[] = []
-    effectiveSizes.forEach((sz) => {
-      const cleanSz = sz.replace(/[^a-zA-Z0-9]/g, '')
-      const targetSku = effectiveSizes.length === 1 && cleanSz === 'FreeSize' && !effectiveFeedingZip
-        ? baseSku
-        : `${baseSku}-${cleanSz}`
+    // Preserve per-size stock if sizeStocks not explicitly passed and stockQuantity was omitted
+    const effectiveSizeStocks =
+      sizeStocks !== undefined
+        ? sizeStocks
+        : stockQuantity === undefined && existingProduct?.variants
+          ? getSizeStockMap(existingProduct.variants, effectiveSizes)
+          : null
 
-      // Standard variant
-      newVariants.push({
-        productId: id,
-        sku: targetSku,
-        size: sz,
-        color: 'Standard',
-        price: effectiveBasePrice,
-        salePrice: effectiveSalePrice,
-        stockQuantity: qtyPerVariant,
-      })
-
-      // Feeding zip variant
-      if (effectiveFeedingZip) {
-        newVariants.push({
-          productId: id,
-          sku: `${baseSku}-${cleanSz}-ZIP`,
-          size: sz,
-          color: 'Feeding Zip',
-          price: effectiveBasePrice + zipPricePaise,
-          salePrice: effectiveSalePrice ? effectiveSalePrice + zipPricePaise : null,
-          stockQuantity: qtyPerVariant,
-        })
-      }
-    })
+    // Construct target variants with per-size stock (no division across sizes)
+    const newVariants = buildSizeVariants({
+      baseSku,
+      sizes: effectiveSizes,
+      hasFeedingZip: effectiveFeedingZip,
+      pricePaise: effectiveBasePrice,
+      salePricePaise: effectiveSalePrice,
+      zipPricePaise,
+      defaultStockPerSize: safeDefaultStock,
+      sizeStocks: effectiveSizeStocks,
+    }).map((v) => ({ ...v, productId: id }))
 
     // Pre-check for SKU collisions against any OTHER product
     const candidateSkus = newVariants.map((v) => v.sku)
@@ -198,32 +192,62 @@ export async function PUT(
       )
     }
 
-    if (!hasOrders && (sizes !== undefined || hasFeedingZip !== undefined || variantPricePaise !== undefined || sku !== undefined)) {
-      // Safely replace variants with current size & feeding zip combinations
+    if (
+      !hasOrders &&
+      (sizes !== undefined ||
+        hasFeedingZip !== undefined ||
+        variantPricePaise !== undefined ||
+        sku !== undefined ||
+        sizeStocks !== undefined ||
+        stockQuantity !== undefined)
+    ) {
+      // Safely replace variants with current size, feeding zip, and per-size stock combinations
       await prisma.productVariant.deleteMany({ where: { productId: id } })
       await prisma.productVariant.createMany({ data: newVariants })
     } else {
-      // If locked by orders, update existing variants in-place to preserve order integrity
-      await prisma.productVariant.updateMany({
-        where: { productId: id },
-        data: {
-          ...(variantPricePaise !== undefined ? { price: variantPricePaise } : {}),
-          ...(variantSalePricePaise !== undefined ? { salePrice: variantSalePricePaise } : {}),
-          ...(stockQuantity !== undefined ? { stockQuantity: qtyPerVariant } : {}),
-        },
-      })
-
-      // Safely update SKU on existing variants if updated and not colliding
-      if (sku?.trim()) {
-        const canUpdateSku = !await prisma.productVariant.findFirst({
-          where: { sku: sku.trim(), productId: { not: id } }
+      // Locked by past orders: update existing variants in-place to preserve order integrity
+      if (variantPricePaise !== undefined || variantSalePricePaise !== undefined) {
+        await prisma.productVariant.updateMany({
+          where: { productId: id, color: { not: 'Feeding Zip' } },
+          data: {
+            ...(variantPricePaise !== undefined ? { price: variantPricePaise } : {}),
+            ...(variantSalePricePaise !== undefined ? { salePrice: variantSalePricePaise } : {}),
+          },
         })
-        if (canUpdateSku) {
+        await prisma.productVariant.updateMany({
+          where: { productId: id, color: 'Feeding Zip' },
+          data: {
+            ...(variantPricePaise !== undefined ? { price: variantPricePaise + zipPricePaise } : {}),
+            ...(variantSalePricePaise !== undefined
+              ? {
+                  salePrice:
+                    variantSalePricePaise !== null ? variantSalePricePaise + zipPricePaise : null,
+                }
+              : {}),
+          },
+        })
+      }
+
+      if (sizeStocks && typeof sizeStocks === 'object') {
+        for (const sz of effectiveSizes) {
+          const qty = resolveSizeStock(sz, sizeStocks, safeDefaultStock)
           await prisma.productVariant.updateMany({
-            where: { productId: id },
-            data: { sku: sku.trim() }
+            where: { productId: id, size: sz },
+            data: { stockQuantity: qty },
           })
         }
+      } else if (stockQuantity !== undefined) {
+        await prisma.productVariant.updateMany({
+          where: { productId: id },
+          data: { stockQuantity: safeDefaultStock },
+        })
+      }
+
+      // Create any newly added size variants that don't exist yet for this product
+      const existingSkus = new Set((existingProduct?.variants || []).map((v) => v.sku))
+      const missingVariants = newVariants.filter((v) => !existingSkus.has(v.sku))
+      if (missingVariants.length > 0) {
+        await prisma.productVariant.createMany({ data: missingVariants })
       }
     }
 

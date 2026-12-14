@@ -3,6 +3,7 @@ import prisma from '@/backend/db/prisma'
 import { getSession, requireAuth, requireAdmin } from '@/backend/auth/session'
 import { checkRateLimit } from '@/lib/rateLimit'
 import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
+import { decrementVariantStock } from '@/lib/inventory'
 
 const VALID_ORDER_STATUSES = [
   'PENDING_PAYMENT',
@@ -207,14 +208,7 @@ export async function POST(req: NextRequest) {
       // If Cash On Delivery, commit stock decrement immediately
       if (paymentMethod === 'COD') {
         for (const item of cartItems) {
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: {
-              stockQuantity: {
-                decrement: item.quantity,
-              },
-            },
-          })
+          await decrementVariantStock(tx, item.variantId, item.quantity)
         }
       }
 

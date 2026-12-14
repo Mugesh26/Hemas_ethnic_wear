@@ -23,7 +23,7 @@ import {
   Plus,
   Minus
 } from 'lucide-react'
-import { parseProductDescription } from '@/lib/productMeta'
+import { parseProductDescription, getProductTotalStock } from '@/lib/productMeta'
 import HeroSlider from '@/components/HeroSlider'
 import { DEFAULT_STOREFRONT_CONFIG, StorefrontConfig } from '@/lib/storefrontConfig'
 
@@ -36,6 +36,8 @@ type Product = {
   variants: Array<{
     id: string
     sku: string
+    size?: string | null
+    color?: string | null
     price: number
     salePrice: number | null
     stockQuantity: number
@@ -386,7 +388,8 @@ export default function StorefrontPage() {
               const image =
                 product.media[0]?.mediaAsset?.secureUrl ||
                 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=800&q=80'
-              const inStock = (variant?.stockQuantity || 0) > 0
+              const totalStock = getProductTotalStock(product.variants)
+              const inStock = totalStock > 0
 
               const { cleanDescription, meta } = parseProductDescription(product.description)
 
@@ -455,7 +458,7 @@ export default function StorefrontPage() {
                             inStock ? 'text-emerald-700' : 'text-red-600'
                           }`}
                         >
-                          {inStock ? `● In Stock (${variant.stockQuantity} left)` : '● Out of Stock'}
+                          {inStock ? `● In Stock (${totalStock} left)` : '● Out of Stock'}
                         </span>
                       </div>
 
@@ -564,15 +567,17 @@ export default function StorefrontPage() {
                       </button>
                       <span className="px-3 text-xs font-bold">{modalQuantity}</span>
                       <button
+                        type="button"
+                        disabled={(selectedProduct.variants[0]?.stockQuantity ?? 0) <= 0}
                         onClick={() =>
                           setModalQuantity(
                             Math.min(
-                              selectedProduct.variants[0]?.stockQuantity || 1,
+                              Math.max(1, selectedProduct.variants[0]?.stockQuantity ?? 0),
                               modalQuantity + 1
                             )
                           )
                         }
-                        className="p-1.5 text-zinc-600 hover:text-black cursor-pointer"
+                        className="p-1.5 text-zinc-600 hover:text-black cursor-pointer disabled:opacity-40"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -580,6 +585,8 @@ export default function StorefrontPage() {
                   </div>
 
                   <button
+                    type="button"
+                    disabled={(selectedProduct.variants[0]?.stockQuantity ?? 0) <= 0}
                     onClick={() =>
                       selectedProduct.variants[0] &&
                       handleAddToCart(
@@ -588,10 +595,14 @@ export default function StorefrontPage() {
                         selectedProduct.name
                       )
                     }
-                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm text-white bg-[#8A1A38] hover:bg-[#6D152D] shadow-md transition-colors cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm text-white bg-[#8A1A38] hover:bg-[#6D152D] shadow-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-4 h-4" />
-                    <span>Add {modalQuantity} to Cart</span>
+                    <span>
+                      {(selectedProduct.variants[0]?.stockQuantity ?? 0) <= 0
+                        ? 'Out of Stock'
+                        : `Add ${modalQuantity} to Cart`}
+                    </span>
                   </button>
                 </div>
               </div>

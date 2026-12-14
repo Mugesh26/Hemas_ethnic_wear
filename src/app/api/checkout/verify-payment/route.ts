@@ -3,6 +3,7 @@ import prisma from '@/backend/db/prisma'
 import { requireAuth } from '@/backend/auth/session'
 import { verifyRazorpaySignature } from '@/lib/razorpay'
 import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
+import { decrementVariantStock } from '@/lib/inventory'
 
 export async function POST(req: NextRequest) {
   try {
@@ -71,14 +72,7 @@ export async function POST(req: NextRequest) {
             throw new Error(`Inventory depletion: Item ${item.productName} is out of stock.`)
           }
 
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: {
-              stockQuantity: {
-                decrement: item.quantity,
-              },
-            },
-          })
+          await decrementVariantStock(tx, item.variantId, item.quantity)
         }
       }
 

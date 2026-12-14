@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/backend/db/prisma'
 import { verifyWebhookSignature } from '@/lib/razorpay'
 import { getEnv } from '@/lib/env'
+import { decrementVariantStock } from '@/lib/inventory'
 
 export async function POST(req: NextRequest) {
   try {
@@ -50,14 +51,7 @@ export async function POST(req: NextRequest) {
         // Decrement stock if not yet processed
         for (const item of order.items) {
           if (item.variantId) {
-            await tx.productVariant.update({
-              where: { id: item.variantId },
-              data: {
-                stockQuantity: {
-                  decrement: item.quantity,
-                },
-              },
-            })
+            await decrementVariantStock(tx, item.variantId, item.quantity)
           }
         }
 

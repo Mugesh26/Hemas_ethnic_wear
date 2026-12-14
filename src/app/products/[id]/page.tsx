@@ -26,7 +26,7 @@ import {
   MessageCircle,
   MapPin
 } from 'lucide-react'
-import { parseProductDescription } from '@/lib/productMeta'
+import { parseProductDescription, getVariantForSize } from '@/lib/productMeta'
 
 type ProductVariant = {
   id: string
@@ -91,14 +91,18 @@ export default function ProductDetailPage() {
           const p: Product = prodData.product
           setProduct(p)
 
-          // Extract metadata for default size selection
+          // Extract metadata for default size selection (prefer first in-stock size)
           const { meta } = parseProductDescription(p.description)
           const availableSizes = meta.sizes && meta.sizes.length > 0
             ? meta.sizes
             : Array.from(new Set(p.variants.map((v) => v.size).filter(Boolean))) as string[]
 
           if (availableSizes.length > 0) {
-            setSelectedSize(availableSizes[0])
+            const firstInStockSize = availableSizes.find((sz) => {
+              const v = getVariantForSize(p.variants, sz, false)
+              return (v?.stockQuantity ?? 0) > 0
+            })
+            setSelectedSize(firstInStockSize || availableSizes[0])
           } else {
             setSelectedSize('Free Size')
           }
@@ -165,17 +169,10 @@ export default function ProductDetailPage() {
     : Array.from(new Set(product.variants.map((v) => v.size).filter(Boolean))) as string[]
 
   // Find variant matching current selection (Size & Feeding Zip)
-  const targetColor = withFeedingZip ? 'Feeding Zip' : 'Standard'
-  let matchedVariant = product.variants.find(
-    (v) => (v.size === selectedSize || (!v.size && selectedSize === 'Free Size')) && v.color === targetColor
-  )
-
-  // Fallback to size-only match or first variant
-  if (!matchedVariant) {
-    matchedVariant = product.variants.find(
-      (v) => v.size === selectedSize || (!v.size && selectedSize === 'Free Size')
-    ) || product.variants[0]
-  }
+  const matchedVariant =
+    getVariantForSize(product.variants, selectedSize, withFeedingZip) || product.variants[0]
+  const currentStock = Math.max(0, matchedVariant?.stockQuantity ?? 0)
+  const isCurrentOutOfStock = currentStock <= 0
 
   // Base pricing
   const baseActualPrice = matchedVariant?.price || 199900
@@ -210,7 +207,10 @@ export default function ProductDetailPage() {
   const activeImageUrl = images[activeImageIndex] || images[0]
 
   const handleAddToCart = async (directCheckout = false) => {
-    if (!matchedVariant) return
+    if (!matchedVariant || (matchedVariant.stockQuantity ?? 0) <= 0) {
+      showToast('error', `Size ${selectedSize} is currently sold out.`)
+      return
+    }
     setAddingToCart(true)
 
     try {
@@ -376,12 +376,19 @@ export default function ProductDetailPage() {
                   {product.name}
                 </h1>
                 <div className="flex items-center gap-3 mt-2 text-xs text-[#7A6458]">
-                  <span>SKU: <strong className="font-mono text-[#5A453D]">{matchedVariant?.sku || 'HB-SAR'}</strong></span>
+                  <span>SKU: <strong className="font-mono text-[#5A453D]">{matchedVariant?.sku || 'HEW-1001'}</strong></span>
                   <span>•</span>
-                  <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                    In Stock ({matchedVariant?.stockQuantity || 10} pieces left)
-                  </span>
+                  {isCurrentOutOfStock ? (
+                    <span className="text-red-600 font-semibold flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-red-600" />
+                      Out of Stock
+                    </span>
+                  ) : (
+                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                      In Stock ({currentStock} {currentStock === 1 ? 'piece' : 'pieces'} left)
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -429,19 +436,41 @@ export default function ProductDetailPage() {
 
                 <div className="flex flex-wrap gap-2.5">
                   {availableSizes.map((sz) => {
+                    const sizeVariant = getVariantForSize(product.variants, sz, withFeedingZip)
+                    const sizeStock = Math.max(0, sizeVariant?.stockQuantity ?? 0)
+                    const isSizeSoldOut = sizeStock <= 0
                     const isSelected = selectedSize === sz
+
                     return (
                       <button
                         key={sz}
                         type="button"
-                        onClick={() => setSelectedSize(sz)}
-                        className={`min-w-12 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                          isSelected
-                            ? 'bg-[#8A1A38] text-white border-[#8A1A38] shadow-md shadow-[#8A1A38]/20 scale-102'
-                            : 'bg-white text-[#5A453D] border-[#E0D0C2] hover:border-[#8A1A38] hover:bg-[#FAF4ED]'
+                        disabled={isSizeSoldOut}
+                        title={isSizeSoldOut ? `${sz} - Sold Out` : `${sz} (${sizeStock} available)`}
+                        aria-label={isSizeSoldOut ? `Size ${sz} sold out` : `Select size ${sz}`}
+                        onClick={() => {
+                          if (isSizeSoldOut) return
+                          setSelectedSize(sz)
+                          setQuantity((prev) => Math.max(1, Math.min(prev, sizeStock)))
+                        }}
+                        className={`relative overflow-hidden min-w-12 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border inline-flex items-center justify-center gap-1 ${
+                          isSizeSoldOut
+                            ? 'bg-zinc-100 text-zinc-400 border-zinc-200 cursor-not-allowed opacity-75'
+                            : isSelected
+                            ? 'bg-[#8A1A38] text-white border-[#8A1A38] shadow-md shadow-[#8A1A38]/20 scale-102 cursor-pointer'
+                            : 'bg-white text-[#5A453D] border-[#E0D0C2] hover:border-[#8A1A38] hover:bg-[#FAF4ED] cursor-pointer'
                         }`}
                       >
-                        {sz}
+                        <span className={isSizeSoldOut ? 'line-through' : ''}>{sz}</span>
+                        {isSizeSoldOut && (
+                          <>
+                            <X className="w-3.5 h-3.5 text-red-500 stroke-[2.5] shrink-0" />
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-1 top-1/2 h-[1.5px] -rotate-12 bg-red-400/70"
+                            />
+                          </>
+                        )}
                       </button>
                     )
                   })}
@@ -490,15 +519,21 @@ export default function ProductDetailPage() {
                 <span className="text-xs font-bold text-[#3B1522] uppercase tracking-wider">Quantity:</span>
                 <div className="flex items-center border border-[#E0D0C2] rounded-xl bg-white shadow-xs">
                   <button
+                    type="button"
+                    disabled={isCurrentOutOfStock || quantity <= 1}
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="p-2 text-[#7A6458] hover:text-black cursor-pointer transition-colors"
+                    className="p-2 text-[#7A6458] hover:text-black cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
-                  <span className="px-4 text-sm font-bold text-[#3B1522] font-mono">{quantity}</span>
+                  <span className="px-4 text-sm font-bold text-[#3B1522] font-mono">
+                    {isCurrentOutOfStock ? 0 : quantity}
+                  </span>
                   <button
-                    onClick={() => setQuantity(Math.min(matchedVariant?.stockQuantity || 10, quantity + 1))}
-                    className="p-2 text-[#7A6458] hover:text-black cursor-pointer transition-colors"
+                    type="button"
+                    disabled={isCurrentOutOfStock || quantity >= currentStock}
+                    onClick={() => setQuantity(Math.min(Math.max(1, currentStock), quantity + 1))}
+                    className="p-2 text-[#7A6458] hover:text-black cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -510,21 +545,27 @@ export default function ProductDetailPage() {
                 <button
                   type="button"
                   onClick={() => handleAddToCart(false)}
-                  disabled={addingToCart}
-                  className="flex-1 py-3.5 px-6 rounded-2xl font-bold text-sm text-white bg-[#8A1A38] hover:bg-[#6D152D] shadow-lg shadow-[#8A1A38]/20 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                  disabled={addingToCart || isCurrentOutOfStock}
+                  className="flex-1 py-3.5 px-6 rounded-2xl font-bold text-sm text-white bg-[#8A1A38] hover:bg-[#6D152D] shadow-lg shadow-[#8A1A38]/20 transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  <span>{addingToCart ? 'Adding to Bag...' : 'Add to Bag'}</span>
+                  <span>
+                    {isCurrentOutOfStock
+                      ? 'Sold Out'
+                      : addingToCart
+                      ? 'Adding to Bag...'
+                      : 'Add to Bag'}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleAddToCart(true)}
-                  disabled={addingToCart}
-                  className="flex-1 py-3.5 px-6 rounded-2xl font-bold text-sm text-[#8A1A38] bg-[#FAF2EB] hover:bg-[#F5E6DA] border border-[#E8DACD] transition-all cursor-pointer flex items-center justify-center gap-2"
+                  disabled={addingToCart || isCurrentOutOfStock}
+                  className="flex-1 py-3.5 px-6 rounded-2xl font-bold text-sm text-[#8A1A38] bg-[#FAF2EB] hover:bg-[#F5E6DA] border border-[#E8DACD] transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Sparkles className="w-4 h-4 text-[#8A1A38]" />
-                  <span>Buy Now</span>
+                  <span>{isCurrentOutOfStock ? 'Unavailable' : 'Buy Now'}</span>
                 </button>
               </div>
 

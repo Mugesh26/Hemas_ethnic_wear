@@ -135,3 +135,157 @@ export function generateNextHewSku(
   const nextNumber = maxNumber + 1
   return `HEW-${nextNumber}`
 }
+
+export type StockVariantLike = {
+  size?: string | null
+  color?: string | null
+  stockQuantity: number
+}
+
+/**
+ * Resolves the stock quantity for a specific size using a per-size stock map,
+ * falling back to the provided default per-size stock (non-negative integer).
+ */
+export function resolveSizeStock(
+  size: string,
+  sizeStocks: Record<string, number | string> | undefined | null,
+  defaultPerSizeStock: number
+): number {
+  const safeDefault = Number.isFinite(defaultPerSizeStock) && defaultPerSizeStock >= 0
+    ? Math.floor(defaultPerSizeStock)
+    : 0
+
+  if (sizeStocks && typeof sizeStocks === 'object' && size in sizeStocks) {
+    const raw = Number(sizeStocks[size])
+    if (Number.isFinite(raw) && raw >= 0) {
+      return Math.floor(raw)
+    }
+  }
+  return safeDefault
+}
+
+/**
+ * Finds the matching variant for a given size and Feeding Zip option.
+ */
+export function getVariantForSize<T extends StockVariantLike>(
+  variants: T[],
+  size: string,
+  withFeedingZip: boolean
+): T | undefined {
+  if (!variants || variants.length === 0) return undefined
+  const targetColor = withFeedingZip ? 'Feeding Zip' : 'Standard'
+
+  return (
+    variants.find(
+      (v) => (v.size === size || (!v.size && size === 'Free Size')) && v.color === targetColor
+    ) ||
+    variants.find(
+      (v) => v.size === size || (!v.size && size === 'Free Size')
+    )
+  )
+}
+
+/**
+ * Extracts a per-size stock map from existing product variants without double-counting Feeding Zip rows.
+ */
+export function getSizeStockMap(
+  variants: StockVariantLike[],
+  sizes: string[]
+): Record<string, number> {
+  const map: Record<string, number> = {}
+  for (const sz of sizes) {
+    const matched = getVariantForSize(variants, sz, false)
+    map[sz] = matched ? Math.max(0, matched.stockQuantity ?? 0) : 0
+  }
+  return map
+}
+
+/**
+ * Computes total physical units across all unique sizes without double-counting Feeding Zip add-on variants.
+ */
+export function getProductTotalStock(variants: StockVariantLike[]): number {
+  if (!variants || variants.length === 0) return 0
+  const stockBySize = new Map<string, number>()
+
+  for (const v of variants) {
+    const key = v.size || 'Free Size'
+    const qty = Math.max(0, v.stockQuantity ?? 0)
+    // Prefer Standard variant stock over Feeding Zip duplicate row when both exist
+    if (!stockBySize.has(key) || v.color !== 'Feeding Zip') {
+      stockBySize.set(key, qty)
+    }
+  }
+
+  let total = 0
+  for (const qty of stockBySize.values()) {
+    total += qty
+  }
+  return total
+}
+
+/**
+ * Builds standard and optional Feeding Zip variant records for each selected size,
+ * assigning per-size stock quantities without dividing across sizes.
+ */
+export function buildSizeVariants(params: {
+  baseSku: string
+  sizes: string[]
+  hasFeedingZip: boolean
+  pricePaise: number
+  salePricePaise: number | null
+  zipPricePaise: number
+  defaultStockPerSize: number
+  sizeStocks?: Record<string, number | string> | null
+}) {
+  const {
+    baseSku,
+    sizes,
+    hasFeedingZip,
+    pricePaise,
+    salePricePaise,
+    zipPricePaise,
+    defaultStockPerSize,
+    sizeStocks,
+  } = params
+
+  const variants: Array<{
+    sku: string
+    size: string
+    color: string
+    price: number
+    salePrice: number | null
+    stockQuantity: number
+  }> = []
+
+  for (const sz of sizes) {
+    const cleanSz = sz.replace(/[^a-zA-Z0-9]/g, '')
+    const targetSku =
+      sizes.length === 1 && cleanSz === 'FreeSize' && !hasFeedingZip
+        ? baseSku
+        : `${baseSku}-${cleanSz}`
+
+    const qtyForSize = resolveSizeStock(sz, sizeStocks, defaultStockPerSize)
+
+    variants.push({
+      sku: targetSku,
+      size: sz,
+      color: 'Standard',
+      price: pricePaise,
+      salePrice: salePricePaise,
+      stockQuantity: qtyForSize,
+    })
+
+    if (hasFeedingZip) {
+      variants.push({
+        sku: `${baseSku}-${cleanSz}-ZIP`,
+        size: sz,
+        color: 'Feeding Zip',
+        price: pricePaise + zipPricePaise,
+        salePrice: salePricePaise !== null ? salePricePaise + zipPricePaise : null,
+        stockQuantity: qtyForSize,
+      })
+    }
+  }
+
+  return variants
+}
