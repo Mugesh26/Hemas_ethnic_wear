@@ -6,7 +6,39 @@ export type ProductMetadata = {
 
 export const DEFAULT_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'Free Size']
 
-const META_REGEX = /<!--BOUTIQUE_META:([\s\S]*?)-->/
+const META_START = '<!--BOUTIQUE_META:'
+const META_END = '-->'
+
+/**
+ * Extracts and strips boutique metadata comment block(s) in linear time without
+ * regex backtracking.
+ */
+function splitBoutiqueMeta(raw: string): {
+  cleanDescription: string
+  jsonPayload: string | null
+} {
+  let current = raw
+  let firstPayload: string | null = null
+
+  while (true) {
+    const startIdx = current.indexOf(META_START)
+    if (startIdx === -1) break
+
+    const payloadStart = startIdx + META_START.length
+    const endIdx = current.indexOf(META_END, payloadStart)
+    if (endIdx === -1) break
+
+    if (firstPayload === null) {
+      firstPayload = current.slice(payloadStart, endIdx)
+    }
+    current = `${current.slice(0, startIdx)}${current.slice(endIdx + META_END.length)}`
+  }
+
+  return {
+    cleanDescription: current.trim(),
+    jsonPayload: firstPayload,
+  }
+}
 
 export function parseProductDescription(rawDescription?: string | null): {
   cleanDescription: string
@@ -23,16 +55,16 @@ export function parseProductDescription(rawDescription?: string | null): {
     }
   }
 
-  const match = rawDescription.match(META_REGEX)
+  const { cleanDescription, jsonPayload } = splitBoutiqueMeta(rawDescription)
   let meta: ProductMetadata = {
     hasFeedingZip: false,
     feedingZipPrice: 200,
     sizes: ['Free Size'],
   }
 
-  if (match && match[1]) {
+  if (jsonPayload) {
     try {
-      const parsed = JSON.parse(match[1])
+      const parsed = JSON.parse(jsonPayload)
       meta = {
         hasFeedingZip: Boolean(parsed.hasFeedingZip),
         feedingZipPrice: Number(parsed.feedingZipPrice) >= 0 ? Number(parsed.feedingZipPrice) : 200,
@@ -42,8 +74,6 @@ export function parseProductDescription(rawDescription?: string | null): {
       // Ignore JSON parse error and use defaults
     }
   }
-
-  const cleanDescription = rawDescription.replace(META_REGEX, '').trim()
 
   return { cleanDescription, meta }
 }
@@ -62,8 +92,8 @@ export function serializeProductDescription(
     sizes: meta.sizes && meta.sizes.length > 0 ? meta.sizes : ['Free Size'],
   }
 
-  const trimmedText = (cleanDescription || '').replace(META_REGEX, '').trim()
-  return `${trimmedText}\n\n<!--BOUTIQUE_META:${JSON.stringify(metaObj)}-->`
+  const trimmedText = splitBoutiqueMeta(cleanDescription || '').cleanDescription
+  return `${trimmedText}\n\n${META_START}${JSON.stringify(metaObj)}${META_END}`
 }
 
 /**

@@ -4,10 +4,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Role } from '@prisma/client'
 
 function getEncodedKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET || 'hemas-boutique-jwt-default-development-secret-key-32chars'
-  if (process.env.NODE_ENV === 'production' && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 16)) {
-    console.error('CRITICAL: AUTH_SECRET must be at least 16 characters in production!')
+  const envSecret = process.env.AUTH_SECRET
+  if (process.env.NODE_ENV === 'production' && (!envSecret || envSecret.length < 16)) {
+    throw new Error('CRITICAL: AUTH_SECRET must be at least 16 characters in production!')
   }
+  const secret = envSecret || 'hemas-boutique-jwt-default-development-secret-key-32chars'
   return new TextEncoder().encode(secret)
 }
 

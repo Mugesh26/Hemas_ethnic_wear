@@ -1,5 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import crypto from 'node:crypto'
 import prisma from '@/backend/db/prisma'
+
+function safeTokenMatch(incoming: string | null, expected: string): boolean {
+  if (!incoming) return false
+  const a = Buffer.from(incoming, 'utf-8')
+  const b = Buffer.from(expected, 'utf-8')
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
 
 // Handle GET verification ping (Shiprocket sometimes uses GET to verify endpoint reachability)
 export async function GET(req: NextRequest) {
@@ -12,14 +21,24 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Verify Secret Token if configured
+    // 1. Fail closed when webhook secret is missing in production, and verify in constant time
     const configuredToken = process.env.SHIPROCKET_WEBHOOK_TOKEN
-    if (configuredToken) {
-      const incomingApiKey = req.headers.get('x-api-key')
-      const incomingAuth = req.headers.get('authorization')
-      if (incomingApiKey !== configuredToken && incomingAuth !== configuredToken) {
-        return NextResponse.json({ error: 'Unauthorized webhook call' }, { status: 401 })
-      }
+    if (!configuredToken) {
+      console.warn('[WEBHOOK WARNING] SHIPROCKET_WEBHOOK_TOKEN is not configured; rejecting payload')
+      return NextResponse.json({ error: 'Webhook token not configured' }, { status: 500 })
+    }
+
+    const incomingApiKey = req.headers.get('x-api-key')
+    const incomingAuth = req.headers.get('authorization')
+    const bearerToken = incomingAuth?.startsWith('Bearer ')
+      ? incomingAuth.slice(7)
+      : incomingAuth
+
+    if (
+      !safeTokenMatch(incomingApiKey, configuredToken) &&
+      !safeTokenMatch(bearerToken, configuredToken)
+    ) {
+      return NextResponse.json({ error: 'Unauthorized webhook call' }, { status: 401 })
     }
 
     let body: any = {}

@@ -19,7 +19,7 @@ env:
 
   # ── Shared Firebase config (same project) ──
   - variable: NEXT_PUBLIC_FIREBASE_API_KEY
-    value: "AIzaSyBtNP1YAKS67aaFAPPsyqAOb5HWBf7nCrI"
+    secret: NEXT_PUBLIC_FIREBASE_API_KEY
     availability:
       - BUILD
       - RUNTIME

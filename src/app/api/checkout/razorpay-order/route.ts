@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import crypto from 'node:crypto'
 import prisma from '@/backend/db/prisma'
 import { requireAuth } from '@/backend/auth/session'
 import { getRazorpay } from '@/lib/razorpay'
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     const tax = Math.round(subtotal * 0.05) // 5% GST on boutique luxury wear
     const shippingCharge = subtotal > 200000 ? 0 : 15000 // Free shipping over ₹2000, else ₹150
     const total = subtotal + tax + shippingCharge
-    const orderNumber = `HB-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 1000)}`
+    const orderNumber = `HB-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 1000)}`
 
     // 3. Create pending Order in database
     const order = await prisma.order.create({

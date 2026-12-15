@@ -22,6 +22,10 @@ export async function GET() {
 
   const isHealthy = dbStatus === 'connected'
   const responseTimeMs = Date.now() - startTime
+  const safeError =
+    process.env.NODE_ENV === 'production'
+      ? (isHealthy ? null : 'Database unreachable')
+      : dbError
 
   return NextResponse.json(
     {
@@ -30,8 +34,7 @@ export async function GET() {
         database: dbStatus,
         api: 'operational',
       },
-      error: dbError,
-      hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
+      error: safeError,
       responseTimeMs,
       timestamp: new Date().toISOString(),
     },

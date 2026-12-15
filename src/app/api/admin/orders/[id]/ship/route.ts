@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/backend/db/prisma'
 import { requireAdmin } from '@/backend/auth/session'
+import { validateCsrf, csrfErrorResponse } from '@/lib/csrf'
 import {
   createShiprocketOrder,
   assignShiprocketCourier,
@@ -12,6 +13,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!validateCsrf(req)) {
+      return csrfErrorResponse()
+    }
+
     await requireAdmin()
     const { id: orderId } = await params
 
@@ -83,9 +88,16 @@ export async function POST(
     })
   } catch (error: any) {
     console.error('Shiprocket dispatch error:', error)
+    const status =
+      error?.message === 'UNAUTHORIZED' ? 401 : error?.message === 'FORBIDDEN' ? 403 : 500
     return NextResponse.json(
-      { error: error?.message || 'Failed to dispatch order via Shiprocket' },
-      { status: 500 }
+      {
+        error:
+          status === 401 || status === 403
+            ? 'Access denied'
+            : error?.message || 'Failed to dispatch order via Shiprocket',
+      },
+      { status }
     )
   }
 }

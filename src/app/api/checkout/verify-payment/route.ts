@@ -61,18 +61,10 @@ export async function POST(req: NextRequest) {
         return order
       }
 
-      // Validate stock availability and decrement
+      // Validate stock availability and decrement atomically
       for (const item of order.items) {
         if (item.variantId) {
-          const variant = await tx.productVariant.findUnique({
-            where: { id: item.variantId },
-          })
-
-          if (!variant || variant.stockQuantity < item.quantity) {
-            throw new Error(`Inventory depletion: Item ${item.productName} is out of stock.`)
-          }
-
-          await decrementVariantStock(tx, item.variantId, item.quantity)
+          await decrementVariantStock(tx, item.variantId, item.quantity, { enforceStock: true })
         }
       }
 

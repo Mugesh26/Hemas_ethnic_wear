@@ -1,5 +1,14 @@
 import { Resend } from 'resend'
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 interface SendOtpEmailParams {
   to: string
   otp: string
@@ -45,7 +54,7 @@ export async function sendOtpEmail({ to, otp, purpose, name = 'Valued Patron' }:
             <td style="padding: 36px 32px;">
               <h2 style="font-size: 18px; color: #3C1824; margin: 0 0 12px; font-weight: 600;">${purposeText}</h2>
               <p style="font-size: 14px; color: #6E5A50; line-height: 1.6; margin: 0 0 24px;">
-                Namaste ${name},<br>
+                Namaste ${escapeHtml(name)},<br>
                 Use the following 6-digit One-Time Password (OTP) to complete your ${purposeText.toLowerCase()} on Hema's Boutique.
               </p>
               
@@ -71,9 +80,11 @@ export async function sendOtpEmail({ to, otp, purpose, name = 'Valued Patron' }:
     </html>
   `
 
-  console.log(`\n==================================================`)
-  console.log(`[OTP EMAIL DISPATCH] To: ${to} | Purpose: ${purpose} | OTP: ${otp}`)
-  console.log(`==================================================\n`)
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n==================================================`)
+    console.log(`[OTP EMAIL DISPATCH] To: ${to} | Purpose: ${purpose} | OTP: ${otp}`)
+    console.log(`==================================================\n`)
+  }
 
   if (!apiKey) {
     console.warn('[COMMS] RESEND_API_KEY is not set. Logged OTP in console for development.')
@@ -124,9 +135,11 @@ export async function sendOtpSms({ mobile, otp, purpose }: SendOtpSmsParams): Pr
   const authKey = process.env.MSG91_AUTH_KEY
   const templateId = process.env.MSG91_TEMPLATE_ID
 
-  console.log(`\n==================================================`)
-  console.log(`[OTP SMS DISPATCH] Mobile: ${mobile} | Purpose: ${purpose} | OTP: ${otp}`)
-  console.log(`==================================================\n`)
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n==================================================`)
+    console.log(`[OTP SMS DISPATCH] Mobile: ${mobile} | Purpose: ${purpose} | OTP: ${otp}`)
+    console.log(`==================================================\n`)
+  }
 
   if (!authKey) {
     console.warn('[COMMS] MSG91_AUTH_KEY is not configured. Logged OTP in console for development.')
